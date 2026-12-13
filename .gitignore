@@ -1,0 +1,12 @@
+build/
+dist/
+.logs/
+__pycache__/
+*.png
+
+# Spieldaten von Cloud Imperium Games - nicht veroeffentlichen / CIG game data - do not publish
+global_*.ini
+defaultProfile.xml
+
+*.bak*
+.abacus.donotdelete
