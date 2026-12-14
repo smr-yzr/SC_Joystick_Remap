@@ -276,6 +276,8 @@ class EditorPage:
         only_b, show_all = self.bound_var.get(), self.all_var.get()
         groups, n, n_ax, n_bt = {}, 0, 0, 0
         sel_iid = None
+        if not (self.app.db and self.app.db.actions):
+            tree.insert("", "end", text=T("editor_no_gamedata"), tags=("unb",), values=("", "", ""))
         for a in self._actions():
             if not (a.joystick_ok or show_all):
                 continue

@@ -1,11 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('icon.ico', '.'), ('defaultProfile.xml', '.'), ('global_en.ini', '.'), ('global_de.ini', '.')]
+# defaultProfile.xml / global_*.ini sind als Fallback eingebaut (private Nutzung). Vorrang hat zur Laufzeit
+# die eigene Data.p4k (gamedata.py, Cache unter %APPDATA%), damit die Daten nach Patches aktuell bleiben.
+# Nur einbinden, wenn die Dateien lokal vorhanden sind (im oeffentlichen Repo fehlen sie).
+datas = [('icon.ico', '.')] + [(f, '.') for f in ('defaultProfile.xml', 'global_en.ini', 'global_de.ini') if os.path.isfile(f)]
 binaries = []
-hiddenimports = []
-tmp_ret = collect_all('customtkinter')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports = ['p4k', 'gamedata']
+for pkg in ('customtkinter', 'zstandard'):
+    tmp_ret = collect_all(pkg)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(

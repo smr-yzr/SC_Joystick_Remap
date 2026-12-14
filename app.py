@@ -16,7 +16,7 @@ import sc_core as core
 
 from ui_common import (APP_NAME, VERSION, BG, PANEL, PANEL2, LINE, ACCENT, ACCENT_D, TXT, DIM, OK, WARN, BAD,
                        DEV_COLORS, FONT, short, Card)
-import sc_data, sc_layout, hid_axes
+import sc_data, sc_layout, hid_axes, gamedata
 import i18n
 from i18n import T
 from page_axes import AxesPage
@@ -75,11 +75,11 @@ class App(ctk.CTk):
         self.files = []
         self.layout = None        # sc_layout.Layout fuer Editor + Achsen-Seite
         self.current = None
-        try:
-            self.db = sc_data.ActionDB()
-        except Exception as ex:
-            self.db = None
-            print("defaultProfile/Lokalisierung nicht ladbar:", ex)
+        self.db = None
+        self.gd_plan = None       # gamedata.Plan
+        self.gd_job = None        # gamedata.Extractor (Hintergrund)
+        self.gd_error = None
+        self.gd_start(build=False)
         self.hw = hid_axes.Backend()
         try:
             self.hw.start()
@@ -90,6 +90,7 @@ class App(ctk.CTk):
         self._build()
         self.show("remap")
         self.refresh_files()
+        self._gd_kick()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     # ------------------------------------------------------------ layout
@@ -137,10 +138,19 @@ class App(ctk.CTk):
                               command=lambda k=key: self.show(k))
             b.pack(fill="x", padx=12, pady=3)
             self.nav[key] = b
-        db_txt = (T("actions_loaded", n=len(self.db.actions)) if self.db and self.db.actions
-                  else T("profile_missing"))
-        ctk.CTkLabel(side, text=db_txt + ("\n" + T("demo_mode") if self.hw.demo else ""), font=(FONT, 10),
-                     text_color=WARN if self.hw.demo else DIM, justify="left").pack(side="bottom", anchor="w", padx=20, pady=20)
+        self.db_lbl = ctk.CTkLabel(side, text="", font=(FONT, 10), text_color=DIM, justify="left", wraplength=185)
+        self.db_lbl.pack(side="bottom", anchor="w", padx=20, pady=(4, 20))
+        # Spieldaten (aus der eigenen Installation): Status, Fortschritt, Ordnerwahl
+        self.gd_btn = ctk.CTkButton(side, text=T("gd_pick"), height=28, fg_color=PANEL2, hover_color=LINE,
+                                    border_width=1, border_color=LINE, font=(FONT, 11), command=self.pick_game_dir)
+        self.gd_btn.pack(side="bottom", fill="x", padx=16, pady=(4, 0))
+        self.gd_bar = ctk.CTkProgressBar(side, height=8, progress_color=ACCENT, fg_color=PANEL2)
+        self.gd_bar.set(0)
+        self.gd_lbl = ctk.CTkLabel(side, text="", font=(FONT, 10), text_color=DIM, justify="left",
+                                   anchor="w", wraplength=185)
+        self.gd_lbl.pack(side="bottom", anchor="w", fill="x", padx=20, pady=(0, 2))
+        ctk.CTkLabel(side, text=T("gd_title"), font=(FONT, 10, "bold"), text_color=DIM).pack(
+            side="bottom", anchor="w", padx=20, pady=(10, 0))
 
         self.main = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
         self.main.grid(row=0, column=1, sticky="nsew", padx=22, pady=18)
@@ -165,6 +175,123 @@ class App(ctk.CTk):
         self.pages["editor"] = self.editor.frame
         self.pages["achsen"] = self.axes.frame
         self.pages["info"] = self._page_info()
+        self._gd_render()
+
+    # ------------------------------------------------------------ Spieldaten (Data.p4k)
+    def gd_start(self, build=True, game_dir=None):
+        """Schnelle Pruefung (nur stat()), sofort verfuegbare Daten laden, ggf. Hintergrund-Entpacken starten."""
+        if game_dir is None:
+            game_dir = i18n.load_settings().get("game_dir")
+        try:
+            plan = gamedata.Plan(self.folder.get(), game_dir)
+        except Exception as ex:
+            plan = None
+            self.gd_error = ex
+        self.gd_plan = plan
+        self._load_db(plan.files if plan else {})
+        if build:
+            self._gd_kick()
+            self._gd_render()
+            self._gd_refresh_views()
+
+    def _gd_kick(self):
+        p = self.gd_plan
+        if not (p and p.extract) or (self.gd_job and self.gd_job.is_alive()):
+            return
+        self.gd_error = None
+        self.gd_job = gamedata.Extractor(p.p4k, p.cdir)
+        self.gd_job.start()
+        self._gd_render()
+        self.after(200, self._gd_poll)
+
+    def _gd_poll(self):
+        job = self.gd_job
+        if job is None:
+            return
+        if job.state == "running":
+            self._gd_render()
+            self.after(200, self._gd_poll)
+            return
+        self.gd_job = None
+        p = self.gd_plan
+        if job.state == "done":
+            if p and p.p4k == job.p4k:
+                p.files, p.source, p.extract = job.files, "cache", False
+                self._load_db(job.files)
+                self._gd_refresh_views()
+            elif p and p.extract:
+                self._gd_kick()          # inzwischen anderer Kanal gewaehlt
+        else:
+            self.gd_error = job.error
+            print("Data.p4k:", job.error)
+        self._gd_render()
+
+    def _load_db(self, files):
+        try:
+            self.db = sc_data.ActionDB(files.get("defaultProfile.xml"), files.get("global_en.ini"),
+                                       files.get("global_de.ini"), fallback=False)
+        except Exception as ex:
+            self.db = None
+            self.gd_error = ex
+            print("defaultProfile/Lokalisierung nicht ladbar:", ex)
+
+    def _gd_refresh_views(self):
+        if not hasattr(self, "editor"):
+            return
+        self.editor.fill()
+        if self.current == "achsen":
+            self.axes.refresh()
+
+    def _gd_render(self):
+        if not hasattr(self, "gd_lbl"):
+            return
+        p, job = self.gd_plan, self.gd_job
+        running = job is not None and job.state == "running"
+        ch = (p.channel if p else None) or "?"
+        if running:
+            txt, col = T("gd_extracting", ch=ch, p=int(job.progress * 100)), ACCENT
+        elif self.gd_error is not None and not (p and p.source == "cache"):
+            txt, col = T("gd_error", ex=i18n.exc(self.gd_error)), BAD
+        elif p and p.source == "cache":
+            txt, col = T("gd_ok", ch=ch), OK
+        elif p and p.source == "cache_old":
+            txt, col = T("gd_old", ch=ch), WARN
+        elif p and p.source == "cache_offline":
+            txt, col = T("gd_offline", ch=ch), WARN
+        elif p and p.source == "dev":
+            txt, col = T("gd_dev"), WARN
+        else:
+            txt, col = T("gd_missing"), WARN
+        self.gd_lbl.configure(text=txt, text_color=col)
+        if running:
+            self.gd_bar.set(job.progress)
+            if not self.gd_bar.winfo_ismapped():
+                self.gd_bar.pack(side="bottom", fill="x", padx=20, pady=(2, 2), before=self.gd_lbl)
+        elif self.gd_bar.winfo_manager():
+            self.gd_bar.pack_forget()
+        n = len(self.db.actions) if self.db and self.db.actions else 0
+        db_txt = T("actions_loaded", n=n) if n else T("profile_missing")
+        self.db_lbl.configure(text=db_txt + ("\n" + T("demo_mode") if self.hw.demo else ""),
+                              text_color=WARN if (self.hw.demo or not n) else DIM)
+
+    def pick_game_dir(self):
+        start = i18n.load_settings().get("game_dir") or (self.gd_plan.chdir if self.gd_plan else None)
+        d = filedialog.askdirectory(title=T("gd_pick_title"), initialdir=start if start and os.path.isdir(start) else None)
+        if not d:
+            return
+        c = gamedata.resolve_game_dir(os.path.normpath(d), gamedata.channel_hint(self.folder.get()))
+        if not c:
+            messagebox.showwarning(APP_NAME, T("gd_pick_invalid", d=os.path.normpath(d)))
+            return
+        i18n.save_settings(game_dir=c)
+        self.gd_error = None
+        # ausdruecklich gewaehlter Ordner hat Vorrang vor der automatischen Erkennung
+        plan = gamedata.Plan(c, None)
+        self.gd_plan = plan
+        self._load_db(plan.files)
+        self._gd_kick()
+        self._gd_render()
+        self._gd_refresh_views()
 
     # ------------------------------------------------------------ Sprache
     def set_language(self, lang):
@@ -400,6 +527,7 @@ class App(ctk.CTk):
         d = filedialog.askdirectory(initialdir=self.folder.get() or None)
         if d:
             self.folder.set(os.path.normpath(d)); self.refresh_files()
+            self.gd_start()
 
     def pick_file(self, var):
         p = filedialog.askopenfilename(initialdir=self.folder.get() or None, filetypes=[("XML", "*.xml"), (T("all_files"), "*.*")])

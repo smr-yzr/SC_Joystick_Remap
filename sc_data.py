@@ -126,10 +126,12 @@ def input_label(key, lang="en"):
 
 
 class ActionDB:
-    def __init__(self, profile_path=None, en_path=None, de_path=None):
-        self.profile_path = profile_path or find_data("defaultProfile.xml")
-        self.en_path = en_path or find_data("global_en.ini")
-        self.de_path = de_path or find_data("global_de.ini")
+    def __init__(self, profile_path=None, en_path=None, de_path=None, fallback=True):
+        """fallback=False: nur die uebergebenen Pfade nutzen (keine Suche neben app.py / _tools)."""
+        fd = find_data if fallback else (lambda _n: None)
+        self.profile_path = profile_path or fd("defaultProfile.xml")
+        self.en_path = en_path or fd("global_en.ini")
+        self.de_path = de_path or fd("global_de.ini")
         self.actions = []          # Liste Action in Profil-Reihenfolge
         self.maps = []             # (name, en, de, category_en)
         self.by_key = {}           # (map, action) -> Action

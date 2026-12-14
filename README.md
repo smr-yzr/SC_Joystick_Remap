@@ -35,41 +35,27 @@ Danach:
 - Windows (das Live-Auslesen der Achsen nutzt die Windows-HID-API; unter anderen Systemen startet die Oberfläche, aber ohne Live-Werte)
 - Python 3 (getestet mit 3.11) mit tkinter (beim offiziellen Windows-Installer dabei)
 - `pip install customtkinter`
-- Nur für `extract_default.py` zusätzlich: `pip install zstandard`
+- `pip install zstandard` (zum Lesen der `Data.p4k`)
 
 Alles andere stammt aus der Python-Standardbibliothek.
 
-### Spieldaten (nicht im Repository!)
+### Spieldaten – automatisch aus deiner Installation
 
-Drei Dateien sind **aus Urheberrechtsgründen nicht enthalten**. Sie sind Eigentum von Cloud Imperium Games, und du erzeugst sie aus deiner eigenen Star-Citizen-Installation:
+Die App braucht drei Dateien von Cloud Imperium Games (Aktionsliste + Texte). Sie sind **nicht im Repository**. Die App liest sie **beim Start selbst aus deiner `Data.p4k`**:
 
-| Datei | Inhalt | Quelle in `Data.p4k` |
-|---|---|---|
-| `defaultProfile.xml` | alle Aktionen + Standardbelegungen | `Data\Libs\Config\defaultProfile.xml` (binäres CryXML) |
-| `global_en.ini` | englische Texte | `Data\Localization\english\global.ini` |
-| `global_de.ini` | deutsche Texte | `Data\Localization\german_(germany)\global.ini` |
+| Datei | Quelle in `Data.p4k` |
+|---|---|
+| `defaultProfile.xml` | `Data\Libs\Config\defaultProfile.xml` (binäres CryXML → XML) |
+| `global_en.ini` | `Data\Localization\english\global.ini` |
+| `global_de.ini` | `Data\Localization\german_(germany)\global.ini` (optional) |
 
-`Data.p4k` liegt im Spielordner, z. B. `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k`.
+- **Automatisch gefunden:** Vom Mappings-Ordner bzw. von der `actionmaps.xml` aus geht die App nach oben, bis `Data.p4k` daneben liegt. Beispiel: `D:\SC\StarCitizen\PTU\user\client\0\Profiles\default\actionmaps.xml` → `D:\SC\StarCitizen\PTU\Data.p4k`. Funktioniert für LIVE, PTU, EPTU, TECH-PREVIEW und HOTFIX. Zusätzlich werden typische Installationspfade auf C:–G: geprüft.
+- **Nicht gefunden?** In der Seitenleiste links unten auf **Spielordner wählen…** klicken. Gewählt wird der Kanalordner (z. B. `D:\SC\StarCitizen\PTU`) oder der `StarCitizen`-Ordner. Die Wahl wird in `settings.json` gespeichert.
+- **Cache:** `%APPDATA%\SC_Joystick_Remap\gamedata\<KANAL>\`. In `meta.json` stehen Größe und Zeitstempel der `Data.p4k`. Nach einem Patch wird automatisch neu gelesen. In den Spielordner wird **nie** geschrieben.
+- **Schnell:** Gelesen werden nur das Inhaltsverzeichnis und die drei Einträge, nie die ganze (~100 GB große) Datei. Das läuft im Hintergrund; die Seitenleiste zeigt Fortschritt und Status.
+- **Fallback:** Liegen die Dateien neben `app.py` oder in `_tools`, werden sie genutzt, wenn keine `Data.p4k` gefunden wird. Ohne Spieldaten startet die App trotzdem: *Neu zuordnen* und *Achsen* funktionieren normal, nur der Bindings-Editor bleibt leer und zeigt einen Hinweis.
 
-Ausgelesen werden die Dateien mit `extract_default.py`:
-
-```
-python extract_default.py <Pfad\zu\Data.p4k> <Ausgabedatei> [Pfad in der p4k]
-```
-
-Das Skript liest das Inhaltsverzeichnis der p4k, entpackt den gesuchten Eintrag (ZStd oder Deflate) und wandelt binäres CryXML in normales XML um. Andere Dateien wie die .ini werden unverändert geschrieben. Ohne drittes Argument wird `defaultProfile.xml` gesucht. Verschlüsselte Einträge werden nicht unterstützt.
-
-```
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" defaultProfile.xml
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" global_en.ini "data\localization\english\global.ini"
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" global_de.ini "data\localization\german_(germany)\global.ini"
-```
-
-Falls deine Installation keine deutsche `global.ini` enthält, kannst du `global_de.ini` weglassen; dann werden die englischen Texte verwendet. Statt des Skripts gehen auch übliche p4k-Entpacker (z. B. *unp4k*).
-
-Die Dateien legst du neben `app.py` oder in einen Unterordner `_tools`. Bei der fertigen .exe ist das `…\controls\mappings\_tools`, damit kannst du die Daten nach einem Spiel-Patch aktualisieren.
-
-> **Ohne diese Dateien** startet die App trotzdem. Die Funktion *Neu zuordnen* und die Seite *Achsen* funktionieren normal. Der **Bindings-Editor ist dann aber leer**; die Seitenleiste zeigt „defaultProfile.xml fehlt“. Die Tests (`test_logic.py`, `smoke_i18n.py`) setzen die Dateien sowie eigene Beispiel-Layouts voraus (Pfade oben in den Skripten anpassen) und schlagen ohne sie fehl.
+Manuell geht es weiterhin mit `python extract_default.py <Data.p4k> <Ausgabe> [Pfad in der p4k]`. Verschlüsselte Einträge werden nicht unterstützt.
 
 ### Starten
 
@@ -82,13 +68,15 @@ Optionen: `--lang de|en`. Mit `SCJM_DEMO=1` startet ein Demo-Modus mit simuliert
 ## Selbst bauen (.exe)
 
 ```
-pip install pyinstaller customtkinter
+pip install pyinstaller customtkinter zstandard
 python -m PyInstaller --noconfirm SC_Joystick_Remap.spec
 ```
 
 Ergebnis: `dist\SC_Joystick_Remap.exe`.
 
-**Wichtig:** Die `.spec` bündelt `defaultProfile.xml`, `global_en.ini` und `global_de.ini` in die .exe. Die drei Dateien müssen deshalb vor dem Bauen im Projektordner liegen, sonst bricht PyInstaller ab. Eine so gebaute .exe enthält CIG-Daten – bitte **nicht öffentlich** weitergeben.
+Die .exe liest die Spieldaten zur Laufzeit aus deiner `Data.p4k`. Liegen `defaultProfile.xml` / `global_*.ini` beim Bauen im Projektordner, packt die `.spec` sie zusätzlich als Fallback ein. Eine solche .exe enthält CIG-Daten – bitte **nicht öffentlich** weitergeben. Ohne die Dateien entsteht eine .exe ganz ohne CIG-Daten.
+
+Tests: `python test_gamedata.py` (synthetische p4k, braucht `zstandard`).
 
 ---
 
@@ -128,41 +116,27 @@ Then:
 - Windows (live axis reading uses the Windows HID API; on other systems the UI starts, but without live values)
 - Python 3 (tested with 3.11) with tkinter (included in the official Windows installer)
 - `pip install customtkinter`
-- For `extract_default.py` only: `pip install zstandard`
+- `pip install zstandard` (to read `Data.p4k`)
 
 Everything else comes from the Python standard library.
 
-### Game data (not in this repository!)
+### Game data – read automatically from your installation
 
-Three files are **not included for copyright reasons**. They are the property of Cloud Imperium Games, and you generate them from your own Star Citizen installation:
+The app needs three files by Cloud Imperium Games (action list + texts). They are **not in this repository**. The app **reads them from your own `Data.p4k` at startup**:
 
-| File | Content | Source inside `Data.p4k` |
-|---|---|---|
-| `defaultProfile.xml` | all actions + default bindings | `Data\Libs\Config\defaultProfile.xml` (binary CryXML) |
-| `global_en.ini` | English texts | `Data\Localization\english\global.ini` |
-| `global_de.ini` | German texts | `Data\Localization\german_(germany)\global.ini` |
+| File | Source inside `Data.p4k` |
+|---|---|
+| `defaultProfile.xml` | `Data\Libs\Config\defaultProfile.xml` (binary CryXML → XML) |
+| `global_en.ini` | `Data\Localization\english\global.ini` |
+| `global_de.ini` | `Data\Localization\german_(germany)\global.ini` (optional) |
 
-`Data.p4k` is in the game folder, e.g. `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Data.p4k`.
+- **Found automatically:** Starting from the mappings folder / `actionmaps.xml`, the app walks up until `Data.p4k` sits next to it. Example: `D:\SC\StarCitizen\PTU\user\client\0\Profiles\default\actionmaps.xml` → `D:\SC\StarCitizen\PTU\Data.p4k`. Works for LIVE, PTU, EPTU, TECH-PREVIEW and HOTFIX. Typical install paths on C:–G: are checked as well.
+- **Not found?** Click **Choose game folder…** at the bottom of the sidebar. Pick the channel folder (e.g. `D:\SC\StarCitizen\PTU`) or the `StarCitizen` folder. The choice is saved in `settings.json`.
+- **Cache:** `%APPDATA%\SC_Joystick_Remap\gamedata\<CHANNEL>\`. `meta.json` stores the size and timestamp of `Data.p4k`. After a patch the data is re-read automatically. Nothing is **ever** written into the game folder.
+- **Fast:** Only the central directory and the three entries are read, never the whole (~100 GB) file. This runs in the background; the sidebar shows progress and status.
+- **Fallback:** Files next to `app.py` or in `_tools` are used when no `Data.p4k` is found. Without game data the app still starts: *Remap* and *Axes* work normally, only the bindings editor stays empty and shows a hint.
 
-Extract the files with `extract_default.py`:
-
-```
-python extract_default.py <path\to\Data.p4k> <output file> [path inside the p4k]
-```
-
-The script reads the p4k's central directory, decompresses the requested entry (ZStd or Deflate) and converts binary CryXML into plain XML. Other files such as the .ini are written as-is. Without a third argument it looks for `defaultProfile.xml`. Encrypted entries are not supported.
-
-```
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" defaultProfile.xml
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" global_en.ini "data\localization\english\global.ini"
-python extract_default.py "C:\…\StarCitizen\LIVE\Data.p4k" global_de.ini "data\localization\german_(germany)\global.ini"
-```
-
-If your installation has no German `global.ini`, you can skip `global_de.ini`; English texts are used instead. Common p4k extractors (e.g. *unp4k*) work as well.
-
-Put the files next to `app.py` or into a subfolder `_tools`. For the ready-made .exe that is `…\controls\mappings\_tools`, which lets you update the data after a game patch.
-
-> **Without these files** the app still starts. *Remap* and the *Axes* page work normally, but the **bindings editor is empty** and the sidebar shows "defaultProfile.xml missing". The tests (`test_logic.py`, `smoke_i18n.py`) require these files plus your own sample layouts (adjust the paths at the top of the scripts) and fail without them.
+Manual extraction still works with `python extract_default.py <Data.p4k> <output> [path inside the p4k]`. Encrypted entries are not supported.
 
 ### Start
 
@@ -175,10 +149,12 @@ Options: `--lang de|en`. `SCJM_DEMO=1` starts a demo mode with simulated control
 ## Building the .exe
 
 ```
-pip install pyinstaller customtkinter
+pip install pyinstaller customtkinter zstandard
 python -m PyInstaller --noconfirm SC_Joystick_Remap.spec
 ```
 
 Output: `dist\SC_Joystick_Remap.exe`.
 
-**Important:** The `.spec` bundles `defaultProfile.xml`, `global_en.ini` and `global_de.ini` into the .exe. All three must therefore be in the project folder before building, otherwise PyInstaller aborts. An .exe built this way contains CIG data – please do **not distribute it publicly**.
+The .exe reads the game data from your `Data.p4k` at runtime. If `defaultProfile.xml` / `global_*.ini` are in the project folder when building, the `.spec` also bundles them as a fallback. Such an .exe contains CIG data – please do **not distribute it publicly**. Without the files you get an .exe with no CIG data at all.
+
+Tests: `python test_gamedata.py` (synthetic p4k, needs `zstandard`).
