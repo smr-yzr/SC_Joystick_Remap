@@ -55,6 +55,8 @@ class EditorPage:
         ghost_button(bar, T("open_btn"), app.open_layout_dialog, width=90).pack(side="left", padx=8)
         self.lay_info = ctk.CTkLabel(bar, text="", font=(FONT, 11), text_color=DIM)
         self.lay_info.pack(side="left", padx=8)
+        self.num_lbl = ctk.CTkLabel(bar, text="", font=(FONT, 11), text_color=DIM)
+        self.num_lbl.pack(side="left", padx=8)
 
         # --- Filter
         flt = ctk.CTkFrame(p, fg_color="transparent")
@@ -323,6 +325,8 @@ class EditorPage:
             self._restore_out = None
         else:
             self.lay_info.configure(text=T("no_layout"), text_color=WARN)
+        ntxt, ncol = self.app.numbering_text()
+        self.num_lbl.configure(text=ntxt, text_color=ncol)
         devs = [self.dev_label(d[0]) for d in lay.devices] if lay else []
         self.dev_menu.configure(values=devs or ["—"])
         rd, self._restore_dev = self._restore_dev, None

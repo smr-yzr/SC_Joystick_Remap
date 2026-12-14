@@ -1,7 +1,7 @@
 """Gamecontroller unter Windows per hid.dll/setupapi (ctypes) auflisten, Achsen mit Star-Citizen-Namen
 (x, y, z, rotx, roty, rotz, slider1, slider2) bestimmen und Live-Werte in Hintergrund-Threads lesen.
 Fehler betreffen immer nur das jeweilige Geraet. SCJM_DEMO=1 liefert Demo-Geraete (fuer Screenshots/Wine)."""
-import os, sys, time, math, threading
+import os, re, sys, time, math, threading
 
 AXIS_ORDER = ("x", "y", "z", "rotx", "roty", "rotz", "slider1", "slider2")
 GD_AXIS = {0x30: "x", 0x31: "y", 0x32: "z", 0x33: "rotx", 0x34: "roty", 0x35: "rotz"}
@@ -293,6 +293,68 @@ if sys.platform == "win32":
         finally:
             k.CloseHandle(h)
 
+    # ---------------------------------------------------------------- DirectInput
+    class DIDEVICEINSTANCEW(ctypes.Structure):
+        _fields_ = [('dwSize', wt.DWORD), ('guidInstance', GUID), ('guidProduct', GUID),
+                    ('dwDevType', wt.DWORD), ('tszInstanceName', wt.WCHAR * 260),
+                    ('tszProductName', wt.WCHAR * 260), ('guidFFDriver', GUID),
+                    ('wUsagePage', wt.WORD), ('wUsage', wt.WORD)]
+
+    IID_IDirectInput8W = "{BF798031-483A-4DA2-AA99-5D64ED369700}"
+    DI8DEVCLASS_GAMECTRL = 4
+    DIEDFL_ATTACHEDONLY = 0x00000001
+    DIRECTINPUT_VERSION = 0x0800
+
+    def _guid_str(g):
+        d4 = "".join("%02X" % b for b in g.Data4)
+        return "{%08X-%04X-%04X-%s-%s}" % (g.Data1, g.Data2, g.Data3, d4[:4], d4[4:])
+
+    def _guid_vidpid(g):
+        s = (g or "").strip("{} ").upper()
+        m = re.match(r"([0-9A-F]{8})-0000-0000-0000-504944564944$", s)
+        if not m:
+            return None
+        d1 = m.group(1)
+        return d1[4:], d1[:4]
+
+    def _dinput_enum(cls=DI8DEVCLASS_GAMECTRL):
+        """DirectInput8-Enumeration der angeschlossenen Gamecontroller in Geraetereihenfolge.
+        Genau diese Reihenfolge vergibt Star Citizen die jsN-Nummern."""
+        import uuid
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        d = ctypes.WinDLL('dinput8', use_last_error=True)
+        k.GetModuleHandleW.restype = ctypes.c_void_p
+        k.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+        d.DirectInput8Create.restype = ctypes.c_long
+        d.DirectInput8Create.argtypes = [ctypes.c_void_p, wt.DWORD, ctypes.POINTER(GUID),
+                                         ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        iid = GUID.from_buffer_copy(uuid.UUID(IID_IDirectInput8W).bytes_le)
+        p = ctypes.c_void_p()
+        if d.DirectInput8Create(k.GetModuleHandleW(None), DIRECTINPUT_VERSION, ctypes.byref(iid),
+                                ctypes.byref(p), None) != 0 or not p.value:
+            return []
+        out = []
+        CB = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.POINTER(DIDEVICEINSTANCEW), ctypes.c_void_p)
+
+        def cb(info, _ref):
+            i = info.contents
+            out.append(dict(index=len(out) + 1, name=i.tszProductName or i.tszInstanceName,
+                            guid=_guid_str(i.guidProduct)))
+            return 1
+
+        f = CB(cb)
+        vt = ctypes.cast(p, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        try:
+            enum = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wt.DWORD, CB, ctypes.c_void_p,
+                                      wt.DWORD)(vt[4])
+            enum(p, cls, f, None, DIEDFL_ATTACHEDONLY)
+        finally:
+            ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])(p)   # Release
+        for e in out:
+            vp = _guid_vidpid(e["guid"])
+            e["vid"], e["pid"] = vp if vp else ("", "")
+        return out
+
     def enumerate_devices():
         devs = []
         try:
@@ -313,6 +375,17 @@ else:
 
     def _reader(dev, stop):
         dev.error = ("err_windows_only", {})
+
+
+def dinput_devices(cls=None):
+    """Angeschlossene Gamecontroller in DirectInput-Reihenfolge (= jsN-Vergabe von Star Citizen).
+    -> Liste dicts: index (1-basiert), name, guid, vid, pid. Leer, wenn DirectInput nicht verfuegbar."""
+    if sys.platform != "win32":
+        return []
+    try:
+        return _dinput_enum(DI8DEVCLASS_GAMECTRL if cls is None else cls)
+    except Exception:
+        return []
 
 
 # ====================================================================== Demo

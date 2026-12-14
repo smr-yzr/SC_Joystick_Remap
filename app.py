@@ -1,5 +1,5 @@
 """SC Joystick Remap - GUI (customtkinter, dunkles HUD-Design)."""
-import os, sys, glob, datetime, shutil
+import os, sys, glob, datetime, shutil, time
 # Nur unter Wine (Testumgebung): WMI-Abfrage von platform umgehen. Auf echtem Windows inaktiv.
 try:
     import ctypes
@@ -31,11 +31,7 @@ def exe_dir():
 
 def ist_file(mappings_dir):
     """Aktueller Spielstand: Profiles\\default\\actionmaps.xml (neben controls\\mappings)."""
-    try:
-        f = os.path.normpath(os.path.join(mappings_dir, "..", "..", "Profiles", "default", "actionmaps.xml"))
-        return f if os.path.isfile(f) else None
-    except Exception:
-        return None
+    return sc_data.ist_file(mappings_dir)
 
 
 def default_folder():
@@ -74,6 +70,7 @@ class App(ctk.CTk):
         self.edit_var = tk.StringVar()
         self.files = []
         self.layout = None        # sc_layout.Layout fuer Editor + Achsen-Seite
+        self.numbering = None     # Ergebnis von sync_numbering(): jsN-Stand des Spiels
         self.current = None
         self.db = None
         self.gd_plan = None       # gamedata.Plan
@@ -354,6 +351,7 @@ class App(ctk.CTk):
                 messagebox.showerror(APP_NAME, T("layout_unreadable", path=path, ex=i18n.exc(ex)))
             return False
         self.layout = lay
+        self.sync_numbering(lay)
         if path not in self.files:
             self.files.append(path); self._update_menus()
         self.edit_var.set(os.path.basename(path))
@@ -362,6 +360,30 @@ class App(ctk.CTk):
         if self.current == "achsen":
             self.axes.refresh()
         return True
+
+    def sync_numbering(self, lay=None):
+        """Gleicht die jsN der geladenen Datei mit der Nummerierung ab, die das Spiel aktuell vergibt."""
+        lay = lay if lay is not None else self.layout
+        self.numbering = sc_layout.sync_numbering(lay, self.folder.get()) if lay is not None else None
+        return self.numbering
+
+    def numbering_text(self):
+        """Kurztext zum jsN-Stand des Spiels fuer die Statuszeilen. -> (text, farbe)"""
+        n = self.numbering
+        if not n:
+            return T("num_none"), WARN
+        if n.get("same_file"):
+            return T("num_same_file"), DIM
+        if not n.get("path"):
+            return T("num_none"), WARN
+        ch = {a: b for a, b in n.get("mapping", {}).items() if a != b}
+        txt = T("num_synced", m=", ".join(f"js{a}→js{b}" for a, b in sorted(ch.items())) or T("num_current"))
+        if n.get("source"):
+            txt += "  ·  " + T("num_src_log" if n["source"] == "log" else "num_src_current")
+        if n.get("mtime"):
+            mins = int((time.time() - n["mtime"]) / 60)
+            txt += "  ·  " + T("num_stale", age=(f"{mins} min" if mins < 120 else f"{mins // 60} h"))
+        return txt, (WARN if ch else DIM)
 
     def load_layout_label(self, label):
         p = self.path_of(label)

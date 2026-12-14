@@ -75,8 +75,11 @@ class AxesPage:
         self.menu = option_menu(bar, app.edit_var, ["—"], width=300, command=lambda v: app.load_layout_label(v))
         self.menu.pack(side="left")
         ghost_button(bar, T("rescan"), self.rescan, width=170).pack(side="right", padx=16)
+        ghost_button(bar, T("num_check"), self.check_numbering, width=170).pack(side="right", padx=(0, 8))
         self.info = ctk.CTkLabel(bar, text="", font=(FONT, 11), text_color=DIM)
         self.info.pack(side="left", padx=14)
+        self.num = ctk.CTkLabel(bar, text="", font=(FONT, 11), text_color=DIM)
+        self.num.pack(side="left", padx=(0, 14))
         self.body = ctk.CTkScrollableFrame(p, fg_color="transparent")
         self.body.grid(row=1, column=0, sticky="nsew")
         self.body.grid_columnconfigure((0, 1), weight=1, uniform="c")
@@ -88,6 +91,12 @@ class AxesPage:
     # ------------------------------------------------------------
     def rescan(self):
         self.app.hw.start()
+        self.app.sync_numbering()
+        self.refresh()
+
+    def check_numbering(self):
+        """jsN erneut beim Spiel abfragen und die Anzeige aktualisieren."""
+        self.app.sync_numbering()
         self.refresh()
 
     def refresh(self):
@@ -102,6 +111,8 @@ class AxesPage:
         db = self.app.db
         demo = T("demo_suffix") if self.app.hw.demo else ""
         self.info.configure(text=T("ctrl_found", n=len(hw)) + demo + ("" if lay else T("no_layout_js")))
+        ntxt, ncol = self.app.numbering_text()
+        self.num.configure(text=ntxt, text_color=ncol)
         if not hw:
             msg = i18n.msg(self.app.hw.error) or T("no_ctrl")
             ctk.CTkLabel(self.body, text=msg, font=(FONT, 13), text_color=WARN, wraplength=700).grid(row=0, column=0, columnspan=2, pady=40)
