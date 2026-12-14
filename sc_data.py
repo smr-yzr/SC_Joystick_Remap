@@ -126,10 +126,12 @@ def input_label(key, lang="en"):
 
 
 class ActionDB:
-    def __init__(self, profile_path=None, en_path=None, de_path=None):
-        self.profile_path = profile_path or find_data("defaultProfile.xml")
-        self.en_path = en_path or find_data("global_en.ini")
-        self.de_path = de_path or find_data("global_de.ini")
+    def __init__(self, profile_path=None, en_path=None, de_path=None, fallback=True):
+        """fallback=False: nur die uebergebenen Pfade nutzen (keine Suche neben app.py / _tools)."""
+        fd = find_data if fallback else (lambda _n: None)
+        self.profile_path = profile_path or fd("defaultProfile.xml")
+        self.en_path = en_path or fd("global_en.ini")
+        self.de_path = de_path or fd("global_de.ini")
         self.actions = []          # Liste Action in Profil-Reihenfolge
         self.maps = []             # (name, en, de, category_en)
         self.by_key = {}           # (map, action) -> Action
@@ -234,3 +236,79 @@ def match_devices(hw, layout_devs):
             if inst not in used and _norm(name) and _norm(name) == _norm(h["name"]):
                 res[i] = (inst, name, "Name"); used.add(inst); break
     return res
+
+
+# ---------------------------------------------------------------- IST-Zustand des Spiels
+def ist_file(mappings_dir):
+    """Aktueller Spielstand: Profiles\\default\\actionmaps.xml (neben controls\\mappings)."""
+    try:
+        f = os.path.normpath(os.path.join(mappings_dir, "..", "..", "Profiles", "default", "actionmaps.xml"))
+        return f if os.path.isfile(f) else None
+    except Exception:
+        return None
+
+
+def current_devices(mappings_dir):
+    """Nummerierung, die das Spiel zuletzt gespeichert hat.
+    -> (pfad, mtime, devices) oder None. devices wie sc_core.devices()."""
+    p = ist_file(mappings_dir)
+    if not p:
+        return None
+    try:
+        import sc_core
+        return p, os.path.getmtime(p), sc_core.devices(sc_core.read(p))
+    except Exception:
+        return None
+
+
+def game_log(mappings_dir):
+    """Game.log des Zweigs (<branch>/Game.log). Dort protokolliert SC seine Geraetenummern."""
+    try:
+        branch = os.path.normpath(os.path.join(mappings_dir, "..", "..", "..", "..", ".."))
+        p = os.path.join(branch, "Game.log")
+        return p if os.path.isfile(p) else None
+    except Exception:
+        return None
+
+
+_LOG_JS = re.compile(r"Connected joystick(\d+):\s*(.+?)\s*\{([0-9A-Fa-f\-]{36})\}")
+
+
+def log_numbering(mappings_dir):
+    """Nummerierung, die das Spiel beim Start tatsaechlich vergeben hat.
+    Quelle: 'Connected joystick<N>: <Product> {GUID}' im Game.log; jsN = N+1.
+    -> (pfad, mtime, devices) oder None. devices wie sc_core.devices()."""
+    p = game_log(mappings_dir)
+    if not p:
+        return None
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            txt = f.read()
+    except Exception:
+        return None
+    hits = _LOG_JS.findall(txt)
+    if not hits:
+        return None
+    tail = []                                  # letzter vollstaendiger Block (ab joystick0)
+    for idx, name, guid in reversed(hits):
+        tail.append((int(idx), name.strip(), guid.upper()))
+        if int(idx) == 0:
+            break
+    tail.reverse()
+    devs = [(i + 1, f"{n}  {{{g}}}", n, g) for i, n, g in tail]
+    try:
+        return p, os.path.getmtime(p), devs
+    except Exception:
+        return None
+
+
+def live_numbering(mappings_dir):
+    """Alle Quellen fuer die aktuelle jsN-Vergabe, beste zuerst.
+    -> dict(log=..., current=..., dinput=[...])"""
+    din = []
+    try:
+        import hid_axes
+        din = hid_axes.dinput_devices()
+    except Exception:
+        din = []
+    return dict(log=log_numbering(mappings_dir), current=current_devices(mappings_dir), dinput=din)

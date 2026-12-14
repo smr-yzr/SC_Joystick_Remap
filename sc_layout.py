@@ -106,6 +106,49 @@ class Layout:
         rb = ET.SubElement(a, "rebind", {"input": inp})
         self.dirty = True
 
+    def renumber(self, mapping, products=None):
+        """Geraetenummern neu setzen: <options instance>, <joystick instance> und alle jsN_-Inputs.
+        mapping: alt -> neu. products: neu -> Product-String (optional). -> True, wenn etwas geaendert wurde.
+        Aendert 'dirty' nicht: das Renumbering ist idempotent und wird beim Laden wieder angewandt."""
+        if not mapping:
+            return False
+        changed = False
+        for o in self.root.findall("options"):
+            if o.get("type") != "joystick":
+                continue
+            try:
+                old = int(o.get("instance"))
+            except (TypeError, ValueError):
+                continue
+            new = mapping.get(old, old)
+            if new != old:
+                o.set("instance", str(new)); changed = True
+            prod = (products or {}).get(new)
+            if prod and o.get("Product") != prod:
+                o.set("Product", prod); changed = True
+        for e in self.root.iter("joystick"):
+            try:
+                old = int(e.get("instance"))
+            except (TypeError, ValueError):
+                continue
+            new = mapping.get(old, old)
+            if new != old:
+                e.set("instance", str(new)); changed = True
+        for rb in self.root.iter("rebind"):
+            s = split_input(rb.get("input"))
+            if not s:
+                continue
+            old, key = s
+            new = mapping.get(old, old)
+            if new != old:
+                rb.set("input", f"js{new}_{key}" if key else f"js{new}_ ")
+                changed = True
+        if changed:
+            self.devices = sorted(
+                ((mapping.get(d[0], d[0]), (products or {}).get(mapping.get(d[0], d[0]), d[1]), d[2], d[3])
+                 for d in self.devices), key=lambda d: d[0])
+        return changed
+
     def reset_js(self, mname, aname):
         """Joystick-Rebind entfernen -> Spiel-Standard gilt wieder."""
         a = self._find_action(mname, aname)
@@ -184,6 +227,31 @@ class Layout:
             f.write(txt)
         self.dirty = False
         return out_path, bak
+
+
+def sync_numbering(lay, mappings_dir):
+    """Gleicht lay.devices mit der Nummerierung ab, die das Spiel aktuell vergibt.
+    Reihenfolge: Game.log (was das Spiel beim Start vergeben hat) -> actionmaps.xml (letzter
+    Spielstand) -> DirectInput. -> dict(source, path, mtime, mapping, changed, same_file, dinput)"""
+    import sc_data
+    live = sc_data.live_numbering(mappings_dir)
+    info = dict(source=None, path=None, mtime=None, mapping={}, changed=False, same_file=False,
+                dinput=live["dinput"])
+    src = live["log"] or live["current"]
+    if not src:
+        return info
+    path, mtime, devs = src
+    info.update(source="log" if live["log"] else "current", path=path, mtime=mtime)
+    if lay.path and os.path.abspath(path) == os.path.abspath(lay.path):
+        info["same_file"] = True
+        return info
+    if not devs:
+        return info
+    _m, matched, _miss = sc_core.build_mapping(lay.devices, devs)
+    mapping = {s[0]: c[0] for s, c, _how in matched}
+    info["mapping"] = mapping
+    info["changed"] = lay.renumber(mapping, {d[0]: d[1] for d in devs})
+    return info
 
 
 def edited_name(path):

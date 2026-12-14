@@ -118,5 +118,118 @@ class TestLayout(unittest.TestCase):
         self.assertIsNone(lay.js_binding(m, a))
 
 
+def _xml(devs, binds):
+    """Minimales ActionMaps-XML fuer die Nummerierungs-Tests.
+    devs: [(instance, product)], binds: [(map, action, input)]."""
+    o = "\n".join(f' <options type="joystick" instance="{i}" Product="{p}">\n </options>' for i, p in devs)
+    h = "\n".join(f' <joystick instance="{i}"/>' for i, _p in devs)
+    am = {}
+    for m, a, inp in binds:
+        am.setdefault(m, []).append(f'  <action name="{a}">\n   <rebind input="{inp}"/>\n  </action>')
+    maps = "\n".join(f' <actionmap name="{m}">\n' + "\n".join(v) + "\n </actionmap>" for m, v in am.items())
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<ActionMaps profileName="t">\n{o}\n{h}\n{maps}\n</ActionMaps>\n'
+
+
+class TestNumbering(unittest.TestCase):
+    DEVS = [(1, "A  {80CB3344-0000-0000-0000-504944564944}"),
+            (2, "B  {0404044F-0000-0000-0000-504944564944}")]
+    BINDS = [("m", "a1", "js1_x"), ("m", "a2", "js2_y"), ("m", "a3", "js2_button5")]
+
+    def test_swap(self):
+        lay = L.Layout(text=_xml(self.DEVS, self.BINDS))
+        self.assertTrue(lay.renumber({1: 2, 2: 1}))
+        self.assertEqual(lay.js_binding("m", "a1"), (2, "x"))
+        self.assertEqual(lay.js_binding("m", "a2"), (1, "y"))
+        self.assertEqual(lay.js_binding("m", "a3"), (1, "button5"))
+        txt = lay.to_text()
+        self.assertEqual(sorted(d[0] for d in sc_core.devices(txt)), [1, 2])
+        self.assertIn('<joystick instance="1"/>', txt)
+        self.assertIn('<joystick instance="2"/>', txt)
+        L.Layout(text=txt)                       # muss wieder parsebar sein
+
+    def test_identity(self):
+        lay = L.Layout(text=_xml(self.DEVS, self.BINDS))
+        self.assertFalse(lay.renumber({1: 1, 2: 2}))
+        self.assertFalse(lay.dirty)
+        self.assertEqual([d[0] for d in lay.devices], [1, 2])
+        self.assertEqual(lay.js_binding("m", "a1"), (1, "x"))
+
+    def test_products(self):
+        lay = L.Layout(text=_xml(self.DEVS, self.BINDS))
+        lay.renumber({1: 2, 2: 1}, {1: "NEU-A", 2: "NEU-B"})
+        prods = {d[0]: d[1] for d in lay.devices}
+        self.assertEqual(prods[1], "NEU-A")
+        self.assertEqual(prods[2], "NEU-B")
+
+    def test_remap_after_renumber(self):
+        src = _xml(self.DEVS, self.BINDS)
+        lay = L.Layout(text=src)
+        lay.renumber({1: 2, 2: 1})
+        out = lay.to_text()
+        sc_core.remap(out, src)                  # Remap-Tool muss die Datei weiter verarbeiten
+        self.assertEqual(len(sc_core.bindings(out)), len(self.BINDS))
+
+    def test_partial_mapping(self):
+        lay = L.Layout(text=_xml(self.DEVS, self.BINDS))
+        self.assertTrue(lay.renumber({2: 5}))    # nur Geraet 2 umnummerieren
+        self.assertEqual(lay.js_binding("m", "a1"), (1, "x"))
+        self.assertEqual(lay.js_binding("m", "a2"), (5, "y"))
+        self.assertEqual([d[0] for d in lay.devices], [1, 5])
+
+    def test_log_numbering(self):
+        """Game.log: 'Connected joystick<N>' -> jsN = N+1, letzter Block gewinnt."""
+        root = tempfile.mkdtemp()
+        mapd = os.path.join(root, "user", "client", "0", "controls", "mappings")
+        os.makedirs(mapd)
+        log = os.path.join(root, "Game.log")
+        g = "{80CB3344-0000-0000-0000-504944564944}"
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("alt\n- Connected joystick0: ALT  {0404044F-0000-0000-0000-504944564944}\n")
+            f.write("- Connected joystick0: Throttle  {0404044F-0000-0000-0000-504944564944}\n")
+            f.write(f"- Connected joystick1: LEFT VPC Stick WarBRD  {g}\n")
+        got = D.log_numbering(mapd)
+        self.assertIsNotNone(got)
+        self.assertEqual([(d[0], d[2]) for d in got[2]],
+                         [(1, "Throttle"), (2, "LEFT VPC Stick WarBRD")])
+        self.assertEqual(got[2][1][3], g.strip("{}"))
+        self.assertIsNone(D.log_numbering(tempfile.mkdtemp()))
+
+
+class TestBranches(unittest.TestCase):
+    """Game.log-Erkennung + jsN = N+1 fuer die Zweige LIVE und HOTFIX
+    (...\\StarCitizen\\<ZWEIG>\\user\\client\\0\\controls\\mappings -> ...\\<ZWEIG>\\Game.log)."""
+    GA = "{0404044F-0000-0000-0000-504944564944}"
+    GB = "{80CB3344-0000-0000-0000-504944564944}"
+
+    def _branch(self, branch):
+        root = os.path.join(tempfile.mkdtemp(), "StarCitizen", branch)
+        mapd = os.path.join(root, "user", "client", "0", "controls", "mappings")
+        os.makedirs(mapd)
+        log = os.path.join(root, "Game.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(f"<Init> - Connected joystick0: Throttle {self.GA}\n")
+            f.write(f"<Init> - Connected joystick1: RIGHT VPC Panel #2 {self.GB}\n")
+        return mapd, log
+
+    def test_live_hotfix(self):
+        for br in ("LIVE", "HOTFIX"):
+            with self.subTest(branch=br):
+                mapd, log = self._branch(br)
+                self.assertEqual(os.path.normpath(D.game_log(mapd)), os.path.normpath(log))
+                got = D.log_numbering(mapd)
+                self.assertEqual(os.path.normpath(got[0]), os.path.normpath(log))
+                self.assertEqual([(d[0], d[2], d[3]) for d in got[2]],
+                                 [(1, "Throttle", self.GA.strip("{}")),
+                                  (2, "RIGHT VPC Panel #2", self.GB.strip("{}"))])
+                # sync_numbering waehlt Game.log als Quelle und nummeriert js1<->js2 um
+                devs = [(1, f"RIGHT VPC Panel #2  {self.GB}"), (2, f"Throttle  {self.GA}")]
+                lay = L.Layout(text=_xml(devs, [("m", "a1", "js1_x"), ("m", "a2", "js2_y")]))
+                info = L.sync_numbering(lay, mapd)
+                self.assertEqual(info["source"], "log")
+                self.assertEqual(info["mapping"], {1: 2, 2: 1})
+                self.assertEqual(lay.js_binding("m", "a1"), (2, "x"))
+                self.assertEqual(lay.js_binding("m", "a2"), (1, "y"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

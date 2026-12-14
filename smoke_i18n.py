@@ -104,7 +104,10 @@ def sel(m, n):
         if act.map == m and act.name == n:
             ed.tree.selection_set(iid); ed.on_select(); pump(a, 0.2); return act
 act = sel('spaceship_movement', 'v_strafe_longitudinal')
-ed.dev_var.set(ed.dev_label(1)); ed.fill_inputs()
+# jsN des WarBRD nach sync_numbering (Game.log/actionmaps.xml kann umnummerieren)
+js_warbrd = next(d[0] for d in a.layout.devices if 'WarBRD' in d[1])
+print('   Nummerierung:', a.numbering_text()[0], '| WarBRD = js%d' % js_warbrd)
+ed.dev_var.set(ed.dev_label(js_warbrd)); ed.fill_inputs()
 ed.inp_var.set(next(v for v in ed.inp_menu.cget('values') if v.startswith('slider1'))); ed.assign(); pump(a)
 check(a.layout.dirty, 'Editor: Änderung ist ungespeichert (dirty)')
 ed.filter_var.set(ed.flt_labels['axes']); ed.search_var.set('strafe'); ed.fill(); pump(a, 0.5)

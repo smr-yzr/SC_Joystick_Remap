@@ -42,7 +42,9 @@ _INFO_DE = (
     "    Hebel bewegen → die Zeile leuchtet auf. Darunter steht, welche SC-Aktion auf der Achse liegt.\n"
     "•  Editor: Aktion wählen → Gerät + Achse/Knopf aus dem Dropdown wählen ODER 'Erkennen' und Stick bewegen\n"
     "    → ZUWEISEN → LAYOUT SPEICHERN (neue Datei …_edited.xml) → im Spiel importieren.\n"
-    "•  Nach einem Patch: neue defaultProfile.xml / global_en.ini / global_de.ini in mappings\\_tools legen.\n"
+    "•  Spieldaten (Aktionsliste, Namen) liest die App selbst aus deiner Installation (Data.p4k) und legt sie in\n"
+    "    %APPDATA%\\SC_Joystick_Remap\\gamedata ab. Nach einem Patch wird automatisch neu gelesen.\n"
+    "    Nicht gefunden? Links unten 'Spielordner wählen…' (z. B. D:\\SC\\StarCitizen\\PTU).\n"
     "•  Sprache: oben links zwischen DE und EN umschalten – die Auswahl wird gespeichert."
 )
 _INFO_EN = (
@@ -66,7 +68,9 @@ _INFO_EN = (
     "    Move a lever → its row lights up. Below it you see which SC action is bound to that axis.\n"
     "•  Editor: pick an action → choose device + axis/button from the dropdown OR click 'Detect' and move the stick\n"
     "    → ASSIGN → SAVE LAYOUT (new file …_edited.xml) → import it in the game.\n"
-    "•  After a patch: drop the new defaultProfile.xml / global_en.ini / global_de.ini into mappings\\_tools.\n"
+    "•  Game data (action list, names) is read by the app itself from your installation (Data.p4k) and stored in\n"
+    "    %APPDATA%\\SC_Joystick_Remap\\gamedata. After a patch it is read again automatically.\n"
+    "    Not found? Use 'Choose game folder…' at the bottom left (e.g. D:\\SC\\StarCitizen\\PTU).\n"
     "•  Language: switch between DE and EN at the top left – your choice is remembered."
 )
 
@@ -79,7 +83,29 @@ STRINGS = {
     "nav_axes": ("◎   Achsen", "◎   Axes"),
     "nav_info": ("ⓘ   Anleitung", "ⓘ   Guide"),
     "actions_loaded": ("{n} Aktionen geladen", "{n} actions loaded"),
-    "profile_missing": ("defaultProfile.xml fehlt", "defaultProfile.xml missing"),
+    "profile_missing": ("Keine Aktionsliste geladen", "No action list loaded"),
+    "gd_title": ("SPIELDATEN", "GAME DATA"),
+    "gd_pick": ("Spielordner wählen…", "Choose game folder…"),
+    "gd_pick_title": ("Star-Citizen-Ordner mit Data.p4k wählen (z. B. …\\StarCitizen\\PTU)",
+                      "Choose the Star Citizen folder containing Data.p4k (e.g. …\\StarCitizen\\PTU)"),
+    "gd_pick_invalid": ("In diesem Ordner wurde keine Data.p4k gefunden:\n{d}\n\n"
+                        "Bitte den Kanalordner wählen, z. B. D:\\SC\\StarCitizen\\PTU oder …\\LIVE.",
+                        "No Data.p4k was found in this folder:\n{d}\n\n"
+                        "Please choose the channel folder, e.g. D:\\SC\\StarCitizen\\PTU or …\\LIVE."),
+    "gd_extracting": ("{ch}: lese Spieldaten aus Data.p4k … {p} %", "{ch}: reading game data from Data.p4k … {p}%"),
+    "gd_ok": ("{ch} · aus Data.p4k geladen", "{ch} · loaded from Data.p4k"),
+    "gd_old": ("{ch} · Spiel wurde aktualisiert – lese neu …", "{ch} · game was updated – re-reading …"),
+    "gd_offline": ("{ch} · Data.p4k nicht gefunden, nutze gespeicherte Kopie",
+                   "{ch} · Data.p4k not found, using saved copy"),
+    "gd_dev": ("Eingebaute Spieldaten (Stand des Builds) – Data.p4k nicht gefunden",
+               "Built-in game data (as of build) – Data.p4k not found"),
+    "gd_missing": ("Keine Spieldaten gefunden. Bitte den Star-Citizen-Ordner mit Data.p4k wählen. "
+                   "Neu zuordnen funktioniert auch ohne.",
+                   "No game data found. Please choose the Star Citizen folder containing Data.p4k. "
+                   "Remap works without it, too."),
+    "gd_error": ("Data.p4k konnte nicht gelesen werden: {ex}", "Could not read Data.p4k: {ex}"),
+    "editor_no_gamedata": ("⚠  Keine Spieldaten – Aktionsliste leer. Links unten 'Spielordner wählen…'.",
+                           "⚠  No game data – action list is empty. Use 'Choose game folder…' at the bottom left."),
     "demo_mode": ("DEMO-MODUS", "DEMO MODE"),
     "mappings_folder": ("MAPPINGS-ORDNER", "MAPPINGS FOLDER"),
     "folder_btn": ("Ordner…", "Folder…"),
@@ -228,6 +254,17 @@ STRINGS = {
     "dev_summary": ("{a} Achsen  ·  {b} Knöpfe  ·  {h} Hats", "{a} axes  ·  {b} buttons  ·  {h} hats"),
     "no_axes": ("Keine Achsen", "No axes"),
     "missing_devs": ("Im Layout, aber nicht angeschlossen:", "In the layout, but not connected:"),
+    # ---------------------------------------------------------------- jsN-Stand des Spiels
+    "num_current": ("Nummerierung entspricht dem Spiel", "Numbering matches the game"),
+    "num_synced": ("Spiel: {m}", "Game: {m}"),
+    "num_none": ("kein Spielstand gefunden – jsN aus der Datei", "no game state found – jsN from the file"),
+    "num_same_file": ("geladene Datei ist der Spielstand", "loaded file is the game state"),
+    "num_check": ("Nummerierung prüfen", "Check numbering"),
+    "num_stale": ("Spielstand {age} alt", "game state {age} old"),
+    "num_mismatch": ("DirectInput: {m}", "DirectInput: {m}"),
+    "num_checked": ("jsN geprüft: {m}", "jsN checked: {m}"),
+    "num_src_log": ("Game.log", "Game.log"),
+    "num_src_current": ("Spielstand-Datei", "save file"),
     "pressed": ("● Gedrückt: {x}", "● Pressed: {x}"),
     "buttons_list": ("Knopf {x}", "Button {x}"),
     "live": ("● live", "● live"),
